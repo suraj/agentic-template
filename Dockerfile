@@ -7,7 +7,7 @@ COPY frontend/public ./public
 COPY frontend/src ./src
 RUN npm run build
 
-FROM python:3.14.10-slim-bookworm AS app
+FROM python:3.14.11-slim-bookworm AS app
 ARG APP_VERSION=dev
 ARG APP_REVISION=unknown
 LABEL org.opencontainers.image.version="${APP_VERSION}"
