@@ -1,4 +1,4 @@
-FROM node:24.23.0-bookworm-slim AS frontend
+FROM node:24.24.0-bookworm-slim AS frontend
 WORKDIR /build
 COPY frontend/package*.json ./
 RUN npm ci
