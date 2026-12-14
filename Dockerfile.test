@@ -6,7 +6,7 @@ COPY requirements.txt requirements-dev.txt ./
 RUN pip install --no-cache-dir --require-hashes -r requirements-dev.txt
 COPY . .
 
-FROM node:24.23.0-bookworm-slim AS frontend-tests
+FROM node:24.24.0-bookworm-slim AS frontend-tests
 WORKDIR /app/frontend
 COPY frontend/package*.json ./
 RUN npm ci
