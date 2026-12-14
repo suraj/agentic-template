@@ -1,0 +1,82 @@
+name: Optional release
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Optional next vX.Y.Z; blank selects from Conventional Commits'
+        required: false
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: release
+  cancel-in-progress: false
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      sha: ${{ steps.identity.outputs.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Require trusted main
+        run: test "$GITHUB_REF" = refs/heads/main
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+      - name: Record tested commit
+        id: identity
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - run: mise run deps:check
+      - run: mise run deps:audit
+      - name: Plan release without skipping the verification gate on errors
+        if: vars.RELEASES_ENABLED == 'true'
+        id: plan
+        continue-on-error: true
+        env:
+          REQUESTED_TAG: ${{ inputs.release_tag }}
+        run: |
+          version="$(bash scripts/plan-release.sh "$REQUESTED_TAG")"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Verify even when publishing is disabled or there is no version bump
+        env:
+          LOCAL_IMAGE: release-candidate:tested
+          APP_VERSION: ${{ steps.plan.outputs.version || 'dev' }}
+          APP_REVISION: ${{ steps.identity.outputs.sha }}
+        run: mise run build
+      - name: Scan tested image vulnerabilities and emit SBOM with Trivy
+        run: bash scripts/scan-image.sh release-candidate:tested
+      - name: Require a valid release plan after verification
+        if: steps.plan.outcome == 'failure'
+        run: exit 1
+      - name: Save tested image without rebuilding
+        if: vars.RELEASES_ENABLED == 'true' && vars.PUBLISH_ENABLED == 'true' && steps.plan.outputs.version != ''
+        run: docker save release-candidate:tested -o /tmp/tested-image.tar
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: vars.RELEASES_ENABLED == 'true' && vars.PUBLISH_ENABLED == 'true' && steps.plan.outputs.version != ''
+        with:
+          name: tested-image
+          path: /tmp/tested-image.tar
+          retention-days: 1
+  publish:
+    needs: verify
+    if: vars.RELEASES_ENABLED == 'true' && vars.PUBLISH_ENABLED == 'true' && needs.verify.outputs.version != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.verify.outputs.sha }}
+          fetch-depth: 0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: tested-image
+          path: /tmp
+      - name: Publish once; refuse existing identities on retry
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.verify.outputs.version }}
+          TESTED_SHA: ${{ needs.verify.outputs.sha }}
+        run: bash scripts/publish-release.sh

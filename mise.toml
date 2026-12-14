@@ -1,0 +1,30 @@
+[tasks.up]
+run = "bash scripts/local.sh up"
+[tasks.down]
+run = "bash scripts/local.sh down"
+[tasks."db:revision"]
+run = "bash scripts/local.sh db:revision"
+[tasks.build]
+run = "bash scripts/local.sh build"
+[tasks.test]
+run = "bash scripts/local.sh test"
+[tasks."test:fast"]
+run = "bash scripts/local.sh test:fast"
+[tasks."test:unit"]
+run = "bash scripts/local.sh test:unit"
+[tasks."test:frontend"]
+run = "bash scripts/local.sh test:frontend"
+[tasks."test:database"]
+run = "bash scripts/local.sh test:database"
+[tasks."test:e2e"]
+run = "bash scripts/local.sh test:e2e"
+[tasks."deps:lock"]
+run = "bash scripts/refresh-locks.sh"
+[tasks."deps:check"]
+run = "bash scripts/refresh-locks.sh --check"
+[tasks."deps:audit"]
+run = "bash scripts/audit-dependencies.sh"
+[tasks."commit:check"]
+run = "bash scripts/commit-check.sh"
+[tasks."security:scan"]
+run = "bash scripts/local.sh security:scan"

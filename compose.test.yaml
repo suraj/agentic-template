@@ -1,0 +1,66 @@
+services:
+  db:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: app_test
+      POSTGRES_PASSWORD: disposable-only
+      POSTGRES_DB: app_test
+    # Disposable anonymous image volume, removed by down --volumes; no host port.
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -U app_test -d app_test]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  unit:
+    build:
+      context: .
+      dockerfile: Dockerfile.test
+      target: python-tests
+    environment: &test_environment
+      APP_ENV: dev
+      APP_PROFILE: test
+      DATABASE_URL: postgresql+asyncpg://app_test:disposable-only@db:5432/app_test
+      DATABASE_SSL_MODE: disable
+      DISPOSABLE_DATABASE: compose-test-only
+    command: [python, -m, pytest, -q, --ignore=tests/test_database.py]
+  database:
+    build:
+      context: .
+      dockerfile: Dockerfile.test
+      target: python-tests
+    environment: *test_environment
+    command: [python, -m, pytest, -q, tests/test_database.py]
+    depends_on:
+      db:
+        condition: service_healthy
+  frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile.test
+      target: frontend-tests
+    command: [sh, -c, "npm test && npm run build"]
+  migrate:
+    image: ${LOCAL_IMAGE:-app:local}
+    environment: *test_environment
+    command: [alembic, upgrade, head]
+    depends_on:
+      db:
+        condition: service_healthy
+  web:
+    image: ${LOCAL_IMAGE:-app:local}
+    environment: *test_environment
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: [CMD, python, -c, "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/readyz', timeout=3).close()"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+  browser:
+    build:
+      context: .
+      dockerfile: Dockerfile.e2e
+    depends_on:
+      web:
+        condition: service_healthy

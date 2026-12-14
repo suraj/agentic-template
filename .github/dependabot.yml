@@ -1,0 +1,54 @@
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: /
+    # Only widen/bump direct inputs when a release falls outside existing bounds;
+    # routine lock refreshes run via `mise run deps:lock -- --upgrade`.
+    versioning-strategy: increase-if-necessary
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 10
+    # Dependabot proposes direct-input updates; regenerate hashes with deps:lock.
+    exclude-paths:
+      - requirements.txt
+      - requirements-dev.txt
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 10
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: monthly
+    # Keep runtime baselines aligned; require deliberate updates for Python
+    # minor/major, Node major, or paired Playwright upgrades.
+    ignore:
+      - dependency-name: python
+        update-types:
+          - version-update:semver-major
+          - version-update:semver-minor
+      - dependency-name: node
+        update-types:
+          - version-update:semver-major
+      - dependency-name: mcr.microsoft.com/playwright
+        update-types:
+          - version-update:semver-major
+          - version-update:semver-minor
+          - version-update:semver-patch
+  - package-ecosystem: npm
+    directory: /e2e
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 10
+    # Keep @playwright/test paired with mcr.microsoft.com/playwright in Dockerfile.e2e.
+    ignore:
+      - dependency-name: "@playwright/test"
+        update-types:
+          - version-update:semver-major
+          - version-update:semver-minor
+          - version-update:semver-patch
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly

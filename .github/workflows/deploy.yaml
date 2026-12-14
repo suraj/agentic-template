@@ -1,0 +1,73 @@
+name: Optional DigitalOcean deployment
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing annotated release tag to deploy or redeploy by recorded digest
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: digitalocean-deploy
+  cancel-in-progress: false
+jobs:
+  deploy:
+    if: vars.DO_DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Validate trusted release identity
+        id: release
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/main
+          [[ "$RELEASE_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          test "$(git cat-file -t "refs/tags/$RELEASE_TAG")" = tag
+          sha="$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")"
+          git merge-base --is-ancestor "$sha" origin/main
+          note="$(git for-each-ref --format='%(contents:subject)' "refs/tags/$RELEASE_TAG")"
+          prefix="Release $RELEASE_TAG: ghcr.io/${GITHUB_REPOSITORY,,}@"
+          [[ "$note" == "$prefix"* ]]
+          digest="${note#"$prefix"}"
+          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.release.outputs.sha }}
+      - name: Verify image revision and deploy the recorded digest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TESTED_SHA: ${{ steps.release.outputs.sha }}
+          IMAGE_DIGEST: ${{ steps.release.outputs.digest }}
+          EXPECTED_VERSION: ${{ inputs.release_tag }}
+          DO_DEPLOY_ENABLED: ${{ vars.DO_DEPLOY_ENABLED }}
+          DIGITALOCEAN_ACCESS_TOKEN: ${{ secrets.DIGITALOCEAN_ACCESS_TOKEN }}
+          DO_APP_ID: ${{ vars.DO_APP_ID }}
+          DO_APP_NAME: ${{ vars.DO_APP_NAME }}
+          DO_WEB_NAME: ${{ vars.DO_WEB_NAME }}
+          DO_MIGRATION_NAME: ${{ vars.DO_MIGRATION_NAME }}
+          DO_PUBLIC_BASE_URL: ${{ vars.DO_PUBLIC_BASE_URL }}
+        run: |
+          set -euo pipefail
+          export IMAGE_REPOSITORY="${GITHUB_REPOSITORY,,}"
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          image="ghcr.io/$IMAGE_REPOSITORY@$IMAGE_DIGEST"
+          docker pull "$image"
+          revision="$(docker image inspect "$image" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')"
+          test "$revision" = "$TESTED_SHA"
+          version="$(docker image inspect "$image" --format '{{index .Config.Labels "org.opencontainers.image.version"}}')"
+          test "$version" = "$EXPECTED_VERSION"
+          docker run --rm -v "$PWD/scripts:/scripts:ro" \
+            -e DO_DEPLOY_ENABLED -e DIGITALOCEAN_ACCESS_TOKEN -e DO_APP_ID -e DO_APP_NAME \
+            -e DO_WEB_NAME -e DO_MIGRATION_NAME -e DO_PUBLIC_BASE_URL \
+            -e IMAGE_REPOSITORY -e IMAGE_DIGEST -e EXPECTED_VERSION \
+            python:3.14.10-slim-bookworm python /scripts/deploy_do.py

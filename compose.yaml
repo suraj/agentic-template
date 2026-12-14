@@ -1,0 +1,47 @@
+services:
+  db:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: local-only
+      POSTGRES_DB: app
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -U app -d app]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    volumes:
+      - postgres_data:/var/lib/postgresql
+  migrate:
+    image: ${LOCAL_IMAGE:-app:local}
+    build:
+      context: .
+      args:
+        APP_VERSION: ${APP_VERSION:-dev}
+        APP_REVISION: ${APP_REVISION:-unknown}
+    environment: &local_environment
+      APP_ENV: dev
+      DATABASE_URL: postgresql+asyncpg://app:local-only@db:5432/app
+      DATABASE_SSL_MODE: disable
+    command: [alembic, upgrade, head]
+    depends_on:
+      db:
+        condition: service_healthy
+  app:
+    image: ${LOCAL_IMAGE:-app:local}
+    environment:
+      <<: *local_environment
+      APP_NAME: ${APP_NAME:-Starter}
+    ports:
+      - "127.0.0.1:${APP_PORT:-3000}:8000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: [CMD, python, -c, "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/readyz', timeout=3).close()"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+      start_period: 5s
+volumes:
+  postgres_data:

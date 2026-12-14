@@ -1,0 +1,35 @@
+name: Verify
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+  push:
+    branches: [main]
+  merge_group:
+permissions:
+  contents: read
+concurrency:
+  group: verify-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Validate Conventional Commit pull request title
+        if: github.event_name == 'pull_request'
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: printf '%s\n' "$PR_TITLE" | bash scripts/commit-check.sh --stdin
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+      - name: Check dependency locks
+        run: mise run deps:check
+      - name: Audit dependencies
+        run: mise run deps:audit
+      - name: Fast pull request checks
+        if: github.event_name != 'push'
+        run: mise run test:fast
+      - name: Full verification on main, including documentation changes
+        if: github.event_name == 'push'
+        run: mise run build
+      - name: Scan image vulnerabilities and emit SBOM with Trivy
+        run: mise run security:scan
